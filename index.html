@@ -1,0 +1,142 @@
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Barcode Collector</title>
+
+<style>
+body {
+    font-family: Arial, sans-serif;
+    max-width: 600px;
+    margin: 30px auto;
+    padding: 20px;
+    background: #f4f4f4;
+}
+
+h1 {
+    text-align: center;
+}
+
+input, button {
+    width: 100%;
+    padding: 14px;
+    margin: 8px 0;
+    box-sizing: border-box;
+    font-size: 16px;
+}
+
+button {
+    background: #24292f;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #444;
+}
+
+#scanList {
+    background: white;
+    padding: 15px;
+    border-radius: 8px;
+}
+
+.scan {
+    padding: 10px;
+    border-bottom: 1px solid #ddd;
+    overflow-wrap: anywhere;
+}
+
+.delete {
+    background: #b42318;
+}
+</style>
+</head>
+
+<body>
+
+<h1>Barcode Collector</h1>
+
+<input id="barcodeInput" placeholder="Enter barcode">
+
+<button onclick="addBarcode()">Save Barcode</button>
+
+<button onclick="exportJSON()">Export JSON</button>
+
+<button onclick="clearScans()" class="delete">Clear All</button>
+
+<h2>Saved Scans</h2>
+
+<div id="scanList"></div>
+
+<script>
+let scans = JSON.parse(localStorage.getItem("barcodeScans") || "[]");
+
+function saveScans() {
+    localStorage.setItem("barcodeScans", JSON.stringify(scans));
+}
+
+function addBarcode() {
+    const input = document.getElementById("barcodeInput");
+    const barcode = input.value.trim();
+
+    if (!barcode) return;
+
+    scans.push({
+        barcode: barcode,
+        timestamp: new Date().toISOString()
+    });
+
+    saveScans();
+    renderScans();
+
+    input.value = "";
+}
+
+function renderScans() {
+    const list = document.getElementById("scanList");
+
+    list.innerHTML = "";
+
+    scans.forEach((scan, index) => {
+        const div = document.createElement("div");
+        div.className = "scan";
+
+        div.textContent =
+            scan.barcode + " | " + scan.timestamp;
+
+        list.appendChild(div);
+    });
+}
+
+function exportJSON() {
+    const blob = new Blob(
+        [JSON.stringify({scans: scans}, null, 2)],
+        {type: "application/json"}
+    );
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+
+    a.href = url;
+    a.download = "barcodes.json";
+    a.click();
+
+    URL.revokeObjectURL(url);
+}
+
+function clearScans() {
+    if (confirm("Delete all saved scans?")) {
+        scans = [];
+        saveScans();
+        renderScans();
+    }
+}
+
+renderScans();
+</script>
+
+</body>
+</html>
