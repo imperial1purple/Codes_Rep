@@ -1,14 +1,19 @@
+
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Barcode Collector</title>
 
+<!-- Barcode scanning library -->
+<script src="https://unpkg.com/html5-qrcode"></script>
+
 <style>
 body {
     font-family: Arial, sans-serif;
     max-width: 600px;
-    margin: 30px auto;
+    margin: 25px auto;
     padding: 20px;
     background: #f4f4f4;
 }
@@ -17,7 +22,7 @@ h1 {
     text-align: center;
 }
 
-input, button {
+button, input {
     width: 100%;
     padding: 14px;
     margin: 8px 0;
@@ -37,6 +42,17 @@ button:hover {
     background: #444;
 }
 
+#reader {
+    width: 100%;
+    margin: 15px 0;
+}
+
+#status {
+    text-align: center;
+    padding: 10px;
+    font-weight: bold;
+}
+
 #scanList {
     background: white;
     padding: 15px;
@@ -52,6 +68,14 @@ button:hover {
 .delete {
     background: #b42318;
 }
+
+.export {
+    background: #18794e;
+}
+
+.start {
+    background: #0969da;
+}
 </style>
 </head>
 
@@ -59,28 +83,66 @@ button:hover {
 
 <h1>Barcode Collector</h1>
 
-<input id="barcodeInput" placeholder="Enter barcode">
+<h2>Camera Scanner</h2>
 
-<button onclick="addBarcode()">Save Barcode</button>
+<button class="start" onclick="startScanner()">
+    Start Camera Scanner
+</button>
 
-<button onclick="exportJSON()">Export JSON</button>
+<button onclick="stopScanner()">
+    Stop Camera
+</button>
 
-<button onclick="clearScans()" class="delete">Clear All</button>
+<div id="reader"></div>
+
+<div id="status">Camera stopped</div>
+
+<h2>Manual Entry</h2>
+
+<input id="barcodeInput" placeholder="Enter barcode manually">
+
+<button onclick="addBarcode()">
+    Save Barcode
+</button>
+
+<button class="export" onclick="exportJSON()">
+    Export JSON
+</button>
+
+<button class="delete" onclick="clearScans()">
+    Clear All
+</button>
 
 <h2>Saved Scans</h2>
 
 <div id="scanList"></div>
 
 <script>
-let scans = JSON.parse(localStorage.getItem("barcodeScans") || "[]");
+
+let scans = JSON.parse(
+    localStorage.getItem("barcodeScans") || "[]"
+);
+
+let scanner = null;
+let scannerRunning = false;
+
+let lastBarcode = "";
+let lastScanTime = 0;
 
 function saveScans() {
-    localStorage.setItem("barcodeScans", JSON.stringify(scans));
+    localStorage.setItem(
+        "barcodeScans",
+        JSON.stringify(scans)
+    );
 }
 
-function addBarcode() {
+function addBarcode(value = null) {
+
     const input = document.getElementById("barcodeInput");
-    const barcode = input.value.trim();
+
+    const barcode = value !== null
+        ? value.trim()
+        : input.value.trim();
 
     if (!barcode) return;
 
@@ -92,49 +154,141 @@ function addBarcode() {
     saveScans();
     renderScans();
 
-    input.value = "";
+    if (value === null) {
+        input.value = "";
+    }
+
+    document.getElementById("status").textContent =
+        "Saved barcode: " + barcode;
+}
+
+async function startScanner() {
+
+    if (scannerRunning) return;
+
+    document.getElementById("status").textContent =
+        "Starting camera...";
+
+    scanner = new Html5Qrcode("reader");
+
+    try {
+
+        await scanner.start(
+            { facingMode: "environment" },
+            {
+                fps: 10,
+                qrbox: {
+                    width: 280,
+                    height: 150
+                }
+            },
+
+            (decodedText) => {
+
+                const now = Date.now();
+
+                // Prevent repeated reads of the same barcode
+                // while it remains in front of the camera.
+                if (
+                    decodedText === lastBarcode &&
+                    now - lastScanTime < 2000
+                ) {
+                    return;
+                }
+
+                lastBarcode = decodedText;
+                lastScanTime = now;
+
+                addBarcode(decodedText);
+            },
+
+            () => {}
+        );
+
+        scannerRunning = true;
+
+        document.getElementById("status").textContent =
+            "Camera active - scan a barcode";
+
+    } catch (error) {
+
+        document.getElementById("status").textContent =
+            "Camera error: " + error;
+
+    }
+}
+
+async function stopScanner() {
+
+    if (scanner && scannerRunning) {
+
+        await scanner.stop();
+        scanner.clear();
+
+        scannerRunning = false;
+
+        document.getElementById("status").textContent =
+            "Camera stopped";
+    }
 }
 
 function renderScans() {
+
     const list = document.getElementById("scanList");
 
     list.innerHTML = "";
 
     scans.forEach((scan, index) => {
+
         const div = document.createElement("div");
+
         div.className = "scan";
 
         div.textContent =
-            scan.barcode + " | " + scan.timestamp;
+            (index + 1) + ". " +
+            scan.barcode + " | " +
+            scan.timestamp;
 
         list.appendChild(div);
     });
 }
 
 function exportJSON() {
+
     const blob = new Blob(
-        [JSON.stringify({scans: scans}, null, 2)],
-        {type: "application/json"}
+        [JSON.stringify({ scans: scans }, null, 2)],
+        { type: "application/json" }
     );
 
     const url = URL.createObjectURL(blob);
+
     const a = document.createElement("a");
 
     a.href = url;
     a.download = "barcodes.json";
+
     a.click();
 
     URL.revokeObjectURL(url);
 }
 
 function clearScans() {
+
     if (confirm("Delete all saved scans?")) {
+
         scans = [];
+
         saveScans();
         renderScans();
     }
 }
 
+renderScans();
+
+</script>
+
+</body>
+</html>
 renderScans();
 </script>
 
