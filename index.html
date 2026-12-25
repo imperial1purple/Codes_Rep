@@ -1,12 +1,12 @@
 
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Barcode Collector</title>
+<title>Bus VIN and GPS Scanner</title>
 
-<!-- Barcode scanning library -->
 <script src="https://unpkg.com/html5-qrcode"></script>
 
 <style>
@@ -22,15 +22,12 @@ h1 {
     text-align: center;
 }
 
-button, input {
+button {
     width: 100%;
     padding: 14px;
     margin: 8px 0;
     box-sizing: border-box;
     font-size: 16px;
-}
-
-button {
     background: #24292f;
     color: white;
     border: none;
@@ -49,8 +46,17 @@ button:hover {
 
 #status {
     text-align: center;
-    padding: 10px;
+    padding: 15px;
     font-weight: bold;
+    background: white;
+    border-radius: 8px;
+    margin: 10px 0;
+}
+
+#progress {
+    text-align: center;
+    font-size: 18px;
+    margin: 15px 0;
 }
 
 #scanList {
@@ -60,13 +66,9 @@ button:hover {
 }
 
 .scan {
-    padding: 10px;
+    padding: 12px;
     border-bottom: 1px solid #ddd;
     overflow-wrap: anywhere;
-}
-
-.delete {
-    background: #b42318;
 }
 
 .export {
@@ -76,26 +78,45 @@ button:hover {
 .start {
     background: #0969da;
 }
+
+.delete {
+    background: #b42318;
+}
+
+#currentVIN, #currentGPS {
+    font-weight: bold;
+    overflow-wrap: anywhere;
+}
 </style>
 </head>
 
 <body>
 
-<h1>Barcode Collector</h1>
+<h1>Bus VIN / GPS Scanner</h1>
 
-<h2>Camera Scanner</h2>
+<div id="progress">Ready to scan VIN</div>
+
+<div id="status">Camera stopped</div>
+
+<div id="reader"></div>
 
 <button class="start" onclick="startScanner()">
-    Start Camera Scanner
+    Start Scanner
 </button>
 
 <button onclick="stopScanner()">
     Stop Camera
 </button>
 
-<div id="reader"></div>
+<h2>Current Bus</h2>
 
-<div id="status">Camera stopped</div>
+<p>VIN: <span id="currentVIN">Waiting for scan</span></p>
+
+<p>GPS: <span id="currentGPS">Waiting for scan</span></p>
+
+<h2>Saved Buses</h2>
+
+<div id="scanList"></div>
 
 <button class="export" onclick="exportJSON()">
     Export JSON
@@ -105,63 +126,55 @@ button:hover {
     Clear All
 </button>
 
-<h2>Saved Scans</h2>
-
-<div id="scanList"></div>
-
 <script>
 
-let scans = JSON.parse(
-    localStorage.getItem("barcodeScans") || "[]"
+let buses = JSON.parse(
+    localStorage.getItem("busScans") || "[]"
 );
 
 let scanner = null;
 let scannerRunning = false;
 
+// First scan is VIN, second scan is GPS
+let scanStage = "VIN";
+
+let currentVIN = "";
+let currentGPS = "";
+
+// Prevent repeated reads of a barcode
+let processingScan = false;
 let lastBarcode = "";
 let lastScanTime = 0;
 
 function saveScans() {
     localStorage.setItem(
-        "barcodeScans",
-        JSON.stringify(scans)
+        "busScans",
+        JSON.stringify(buses)
     );
 }
 
-function addBarcode(value = null) {
+function updateStatus() {
 
-    const input = document.getElementById("barcodeInput");
+    if (scanStage === "VIN") {
 
-    const barcode = value !== null
-        ? value.trim()
-        : input.value.trim();
+        document.getElementById("progress").textContent =
+            "Scan 1: Bus VIN";
 
-    if (!barcode) return;
+    } else {
 
-    scans.push({
-        barcode: barcode,
-        timestamp: new Date().toISOString()
-    });
-
-    saveScans();
-    renderScans();
-
-    if (value === null) {
-        input.value = "";
+        document.getElementById("progress").textContent =
+            "Scan 2: GPS Number";
     }
-
-    document.getElementById("status").textContent =
-        "Saved barcode: " + barcode;
 }
 
 async function startScanner() {
 
     if (scannerRunning) return;
 
+    scanner = new Html5Qrcode("reader");
+
     document.getElementById("status").textContent =
         "Starting camera...";
-
-    scanner = new Html5Qrcode("reader");
 
     try {
 
@@ -179,19 +192,28 @@ async function startScanner() {
 
                 const now = Date.now();
 
-                // Prevent repeated reads of the same barcode
-                // while it remains in front of the camera.
+                if (processingScan) return;
+
+                // Avoid repeatedly reading the same
+                // barcode while it remains in view.
                 if (
                     decodedText === lastBarcode &&
-                    now - lastScanTime < 2000
+                    now - lastScanTime < 3500
                 ) {
                     return;
                 }
 
+                processingScan = true;
                 lastBarcode = decodedText;
                 lastScanTime = now;
 
-                addBarcode(decodedText);
+                processBarcode(decodedText);
+
+                // Allow the user to move to the
+                // next barcode before scanning again.
+                setTimeout(() => {
+                    processingScan = false;
+                }, 1200);
             },
 
             () => {}
@@ -200,13 +222,67 @@ async function startScanner() {
         scannerRunning = true;
 
         document.getElementById("status").textContent =
-            "Camera active - scan a barcode";
+            "Camera active - ready to scan";
 
     } catch (error) {
 
         document.getElementById("status").textContent =
             "Camera error: " + error;
+    }
+}
 
+function processBarcode(value) {
+
+    if (scanStage === "VIN") {
+
+        currentVIN = value;
+
+        document.getElementById("currentVIN").textContent =
+            currentVIN;
+
+        document.getElementById("currentGPS").textContent =
+            "Waiting for GPS scan";
+
+        scanStage = "GPS";
+
+        document.getElementById("status").textContent =
+            "VIN captured! Now scan the GPS number.";
+
+        updateStatus();
+
+    } else {
+
+        currentGPS = value;
+
+        document.getElementById("currentGPS").textContent =
+            currentGPS;
+
+        // Save completed bus record
+        buses.push({
+            vin: currentVIN,
+            gps: currentGPS,
+            timestamp: new Date().toISOString()
+        });
+
+        saveScans();
+        renderScans();
+
+        document.getElementById("status").textContent =
+            "Bus saved! Ready for next VIN.";
+
+        // Reset for next bus
+        currentVIN = "";
+        currentGPS = "";
+
+        document.getElementById("currentVIN").textContent =
+            "Waiting for scan";
+
+        document.getElementById("currentGPS").textContent =
+            "Waiting for scan";
+
+        scanStage = "VIN";
+
+        updateStatus();
     }
 }
 
@@ -230,16 +306,17 @@ function renderScans() {
 
     list.innerHTML = "";
 
-    scans.forEach((scan, index) => {
+    buses.forEach((bus, index) => {
 
         const div = document.createElement("div");
 
         div.className = "scan";
 
         div.textContent =
-            (index + 1) + ". " +
-            scan.barcode + " | " +
-            scan.timestamp;
+            "Bus " + (index + 1) +
+            " | VIN: " + bus.vin +
+            " | GPS: " + bus.gps +
+            " | " + bus.timestamp;
 
         list.appendChild(div);
     });
@@ -248,7 +325,7 @@ function renderScans() {
 function exportJSON() {
 
     const blob = new Blob(
-        [JSON.stringify({ scans: scans }, null, 2)],
+        [JSON.stringify({ buses: buses }, null, 2)],
         { type: "application/json" }
     );
 
@@ -257,7 +334,7 @@ function exportJSON() {
     const a = document.createElement("a");
 
     a.href = url;
-    a.download = "barcodes.json";
+    a.download = "bus_scans.json";
 
     a.click();
 
@@ -266,21 +343,18 @@ function exportJSON() {
 
 function clearScans() {
 
-    if (confirm("Delete all saved scans?")) {
+    if (confirm("Delete all saved bus scans?")) {
 
-        scans = [];
+        buses = [];
 
         saveScans();
         renderScans();
     }
 }
 
+updateStatus();
 renderScans();
 
-</script>
-
-</body>
-</html>
 </script>
 
 </body>
